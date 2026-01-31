@@ -1,0 +1,375 @@
+--- 文件路径: L:\saddle surface\saddle_surface_ok\index.html ---
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>GeoGebra 交互教程平台</title>
+  <script src="https://www.geogebra.org/apps/deployggb.js"></script>
+  <style>
+    /* --- 全局样式 --- */
+    body { 
+      margin: 0; 
+      padding: 20px; 
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      line-height: 1.6;
+      background-color: #f4f4f9;
+    }
+    
+    .container {
+      max-width: 1536px;
+      margin: 20px auto;
+      padding: 20px 40px;
+      background-color: #fff;
+      border-radius: 8px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+    }
+
+    h1, h2 {
+      color: #2c3e50;
+      border-bottom: 2px solid #3498db;
+      padding-bottom: 10px;
+      margin-top: 0;
+    }
+
+    /* --- 导航菜单 (主页) --- */
+    #project-nav { 
+      list-style: none; 
+      padding: 20px 0; 
+    }
+    #project-nav li { 
+      margin: 15px 0; 
+    }
+    #project-nav a { 
+      font-size: 1.3em; 
+      text-decoration: none; 
+      color: #3498db;
+      font-weight: 500;
+      transition: all 0.2s ease-in-out;
+      cursor: pointer;
+    }
+    #project-nav a:hover {
+      color: #2980b9;
+      padding-left: 10px;
+    }
+
+    /* --- 教程容器 (详情页) --- */
+    #tutorial-container { 
+      display: none; /* 由 JS 控制显示/隐藏 */ 
+    }
+    #ggbApplet { 
+      margin: 20px auto; 
+      display: block; 
+      border: 1px solid #ddd;
+      border-radius: 4px;
+    }
+
+    #back-to-nav {
+      display: inline-block;
+      margin-bottom: 20px;
+      padding: 8px 15px;
+      font-size: 1em;
+      color: #fff;
+      background-color: #6c757d;
+      border: none;
+      border-radius: 5px;
+      text-decoration: none;
+      transition: background-color 0.3s;
+      cursor: pointer;
+    }
+    #back-to-nav:hover {
+      background-color: #5a6268;
+    }
+
+    /* --- 辅助样式 --- */
+    .loading, .error { 
+      text-align: center; 
+      color: #666; 
+      padding: 20px;
+    }
+    .error { 
+      color: red; 
+    }
+</style>
+</head>
+<body>
+
+  <div class="container">
+
+    <nav id="project-selector">
+      <h1>GeoGebra 交互教程</h1>
+      <h2>请选择一个教程：</h2>
+      <ul id="project-nav">
+        <!-- 列表将由 JS 动态生成 -->
+      </ul>
+    </nav>
+
+    <div id="tutorial-container">
+      <a id="back-to-nav">← 返回目录</a>
+      <h1 id="tutorial-title"></h1>
+      <div id="ggbApplet">
+        <p class="loading">加载中...</p>
+        <p class="error" style="display: none;">加载教程失败。</p>
+      </div>
+      <audio id="tutorial_audio" preload="auto"></audio>
+    </div>
+  
+  </div>
+  
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
+--- 文件路径: L:\saddle surface\saddle_surface_ok\projects.js ---
+// projects.js
+export const PROJECTS = {
+  leaf_geometry: {
+    title: '叶片发育中的马鞍面几何学',
+    base64Path: './assets/ggb/leaf_main.ggb.base64.txt', // 你的 8 合 1 文件
+    audioBasePath: './assets/audio/',
+    config: {
+      ggbParams: {
+        width: 1500, 
+        height: 750,
+        showMenuBar: false, 
+        showToolBar: false, 
+        appName: "classic",
+        allowStyleBar: false,
+      },
+      // 对应 n 从 0 到 8 的语音文件
+      audioMapping: {
+         0: 'step0.mp3', // 目录页音频（可选）
+        1: 'step1.mp3', 
+        2: 'step2.mp3', 
+        3: 'step3.mp3',
+        4: 'step4.mp3', 
+        5: 'step5.mp3', 
+        6: 'step6.mp3', 
+        7: 'step7.mp3',
+        8: 'step8.mp3', 
+      },
+    }
+  }
+};
+--- 文件路径: L:\saddle surface\saddle_surface_ok\js\AudioManager.js ---
+// js/AudioManager.js
+export class AudioManager {
+  constructor(audioElementId) {
+    this.audio = document.getElementById(audioElementId);
+    this.endedCallback = null;
+
+    this.audio.onended = () => {
+      if (this.endedCallback) this.endedCallback();
+    };
+  }
+
+  async play(src) {
+    this.audio.src = src;
+    try {
+      await this.audio.play();
+    } catch (e) {
+      console.error("音频播放失败:", e);
+    }
+  }
+
+  pause() {
+    this.audio.pause();
+  }
+
+  onEnded(callback) {
+    this.endedCallback = callback;
+  }
+}
+--- 文件路径: L:\saddle surface\saddle_surface_ok\js\GeoGebraManager.js ---
+// js/GeoGebraManager.js
+export class GeoGebraManager {
+  constructor(containerId) {
+    this.containerId = containerId;
+    this.api = null;
+    this.updateCallback = null;
+  }
+
+  async init(base64String, ggbParams) {
+    return new Promise((resolve, reject) => {
+      const params = {
+        id: this.containerId,
+        ...ggbParams,
+        ggbBase64: base64String,
+        appletOnLoad: (api) => {
+          this.api = api;
+          api.registerUpdateListener((objName) => {
+            if (this.updateCallback) this.updateCallback(objName);
+          });
+          resolve(api);
+        }
+      };
+
+      const views = {
+        is3D: 0, AV: 1, SV: 0, CV: 0, EV2: 0,
+        CP: 0, PC: 0, DA: 0, FI: 0, macro: 0
+      };
+
+      const applet = new GGBApplet(params, '5.0', views);
+      applet.inject(this.containerId);
+    });
+  }
+
+  getValue(name) {
+    return this.api ? this.api.getValue(name) : null;
+  }
+
+  setValue(name, value) {
+    if (this.api) this.api.setValue(name, value);
+  }
+
+  startAnimation() { if (this.api) this.api.startAnimation(); }
+  stopAnimation() { if (this.api) this.api.stopAnimation(); }
+
+  onUpdate(callback) {
+    this.updateCallback = callback;
+  }
+
+  async loadBase64(filePath = './assets/ggb/current.ggb.base64.txt') {
+    const response = await fetch(filePath);
+    const text = await response.text();
+    return text.trim();
+  }
+}
+--- 文件路径: L:\saddle surface\saddle_surface_ok\js\main.js ---
+// js/main.js - 平台主入口 (优化版)
+import { PROJECTS } from '../projects.js';
+// 确保这里的路径和文件名是正确的
+import { TutorialController } from './TutorialController.js'; 
+
+let currentApp = null; // 用于持有当前教程实例
+
+// --- DOM 元素获取 ---
+const navElement = document.getElementById('project-nav');
+const projectSelector = document.getElementById('project-selector');
+const tutorialContainer = document.getElementById('tutorial-container');
+const tutorialTitle = document.getElementById('tutorial-title');
+const backButton = document.getElementById('back-to-nav');
+
+// --- 视图切换函数 ---
+function showNav() {
+  projectSelector.style.display = 'block';
+  tutorialContainer.style.display = 'none';
+  // 清理可能存在的旧 GGB 实例
+  document.getElementById('ggbApplet').innerHTML = '<p class="loading">加载中...</p>';
+}
+
+function showTutorial() {
+  projectSelector.style.display = 'none';
+  tutorialContainer.style.display = 'block';
+}
+
+// --- 导航与启动逻辑 ---
+function renderNav() {
+  if (!navElement) return;
+  navElement.innerHTML = ''; // 清空旧列表
+
+  for (const projectId in PROJECTS) {
+    const project = PROJECTS[projectId];
+    const li = document.createElement('li');
+    const a = document.createElement('a');
+    a.textContent = project.title;
+    // 使用 dataset 存储 project id，而不是 href
+    a.dataset.projectId = projectId; 
+    
+    // 为每个链接添加点击事件监听器
+    a.addEventListener('click', (event) => {
+      event.preventDefault(); // 阻止 a 标签的默认跳转行为
+      const id = event.target.dataset.projectId;
+      launchTutorial(id);
+    });
+
+    li.appendChild(a);
+    navElement.appendChild(li);
+  }
+}
+
+function launchTutorial(projectId) {
+  const projectData = PROJECTS[projectId];
+
+  if (!projectData) {
+    console.error(`未找到项目: ${projectId}`);
+    document.getElementById('ggbApplet').innerHTML = `<p class="error">错误：找不到 ID 为 "${projectId}" 的教程。</p>`;
+    showTutorial();
+    return;
+  }
+  
+  showTutorial();
+  tutorialTitle.textContent = projectData.title;
+
+  // 实例化并启动控制器
+  currentApp = new TutorialController(projectData);
+  currentApp.init().catch(console.error);
+}
+
+
+// --- 应用启动逻辑 ---
+document.addEventListener('DOMContentLoaded', () => {
+  // 绑定返回按钮事件
+  if (backButton) {
+    backButton.addEventListener('click', (event) => {
+      event.preventDefault();
+      // 在返回时，可能需要停止当前的音频或GGB动画
+      if (currentApp && currentApp.audioManager) {
+        currentApp.audioManager.pause();
+      }
+      showNav();
+    });
+  }
+  
+  // 初始时显示导航
+  renderNav();
+  showNav();
+});
+--- 文件路径: L:\saddle surface\saddle_surface_ok\js\TutorialController.js ---
+// js/TutorialController.js
+import { GeoGebraManager } from './GeoGebraManager.js';
+import { AudioManager } from './AudioManager.js';
+
+export class TutorialController {
+  constructor(projectData) {
+    this.projectData = projectData;
+    this.ggbManager = new GeoGebraManager('ggbApplet');
+    this.audioManager = new AudioManager('tutorial_audio');
+    this.currentStep = -1; // 记录当前步数，防止重复触发
+  }
+
+  async init() {
+    const base64 = await this.ggbManager.loadBase64(this.projectData.base64Path);
+    await this.ggbManager.init(base64, this.projectData.config.ggbParams);
+
+    // 关键：监听 GGB 内部变量 n 的变化
+    this.ggbManager.onUpdate((objName) => {
+      if (objName === "n") {
+        this.handleStepChange();
+      }
+    });
+
+    // 初始执行一次
+    this.handleStepChange();
+  }
+
+  handleStepChange() {
+    const n = this.ggbManager.getValue('n');
+    
+    // 如果 n 没变（或者是由于脚本微小波动触发），则不处理
+    if (n === this.currentStep) return;
+    
+    this.currentStep = n;
+    console.log(`正在进入第 ${n} 章节`);
+
+    // 切换章节时停止之前的声音
+    this.audioManager.pause();
+
+    // 播放对应章节的音频
+    const audioFile = this.projectData.config.audioMapping[n];
+    if (audioFile) {
+      const audioSrc = `${this.projectData.audioBasePath}${audioFile}`;
+      this.audioManager.play(audioSrc);
+    }
+  }
+}
+
